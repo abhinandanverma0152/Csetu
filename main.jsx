@@ -72,11 +72,13 @@ function App() {
   function toast(s) {
     say(s);
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => say(""), 5000);
+    if (data) timer.current = setTimeout(() => say(""), 5000);
   }
   async function refresh() {
     const { data: d } = await api.get("session"),
       user = d.user;
+    if (!d?.site)
+      throw Error("API unavailable. Check Netlify function routing.");
     const [docs, visits, accounts] = await Promise.all(
       [
         "doctors",
@@ -215,7 +217,26 @@ function App() {
         </div>
       )}
       <main tabIndex="-1" id="main" className="wrap" key={loc.key}>
-        {pages[page || "home"] ||
+        {data.setup && (
+          <p role="status">
+            Preview only — set MONGO_URI and JWT_SECRET in Netlify and redeploy
+            to enable accounts and appointments.
+          </p>
+        )}
+        {data.setup &&
+        ![
+          "",
+          "home",
+          "about",
+          "privacy",
+          "terms",
+          "contact",
+          "accessibility",
+          "doctors",
+        ].includes(page) ? (
+          <Link to="/">Return to homepage</Link>
+        ) : (
+          pages[page || "home"] ||
           (privatePages[page] ? (
             u ? (
               u.status === "Suspended" ? (
@@ -228,7 +249,8 @@ function App() {
             )
           ) : (
             <h2>Page unavailable</h2>
-          ))}
+          ))
+        )}
       </main>
       <footer>
         <div className="wrap row">

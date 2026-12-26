@@ -41,3 +41,13 @@ Use Node.js 24 with npm, a running MongoDB 7+ instance and a modern browser. Ext
 This build is not certified for production or legal compliance. Configure NODE_ENV=production, DEMO=false, OTP=true, HTTPS, secure secret storage, restricted MongoDB access, encryption, backups and monitoring. Configure proxy trust and shared rate limiting for your infrastructure. Obtain independent security and accessibility reviews. Add malware scanning and isolated document storage, immutable audit logs, admin MFA, durable delivery retries, account recovery safeguards and explicit retention/deletion workflows. Review slot removal and verification changes racing with bookings under load. Set policy for stale pending visits, suspension and refunds. Test provider outages and reconciliation. Validate district and postal data against current official sources. Localize receipts and test fonts for Indian scripts.
 
 Have Indian counsel and clinical operations review the privacy and terms drafts, children's data and guardian authorization, consent records, grievance processes, incident response, telemedicine requirements and applicable data protection rules before accepting patients. Reference starting points include [MeitY](https://www.meity.gov.in/) and the [NMC medical register](https://nmc.org.in/information-desk/indian-medical-register). Do not treat a missing register entry as proof of invalid credentials.
+
+## Netlify
+
+Connect main with the repository root as base. netlify.toml builds dist, rewrites API requests to the Express function, handles React routes and schedules reminders every ten minutes. Missing MONGO_URI or JWT_SECRET enables a read-only setup screen. For full operation add these variables to the Functions runtime in Netlify and redeploy.
+
+- MONGO_URI must point to a reachable, dedicated hosted database. Configure Atlas network access for your deployment. Do not use localhost or a seeded demo database.
+- JWT_SECRET must be a fresh private random value at least 32 characters long. Never prefix secrets with VITE_.
+- Set ADMIN_EMAIL and ADMIN_PASSWORD for the first deployment to create an administrator. Remove the bootstrap password after provisioning. Configure mail, OTP and payment keys separately. Use synthetic test data.
+- Check /api/session for JSON without setup=true, /api/doctors for an array and /login for a working direct page load. Run node check-netlify.mjs locally with MongoDB running to check the handler.
+- Function payload limits can block large combined document uploads. Use direct uploads to private object storage before rollout. Replace in-memory rate limits with shared storage across function instances.

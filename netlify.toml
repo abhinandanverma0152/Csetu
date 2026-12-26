@@ -1,0 +1,26 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "24"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+  external_node_modules = ["bcrypt", "pdfkit", "india-states-districts", "mongoose", "express", "serverless-http", "nodemailer", "multer", "jsonwebtoken", "cookie-parser", "dotenv", "axios", "helmet", "express-rate-limit", "zod"]
+  included_files = ["node_modules/india-states-districts/state_discripts.json", "node_modules/pdfkit/js/data/**", "node_modules/bcrypt/prebuilds/linux-x64/**"]
+
+[functions.reminders]
+  schedule = "*/10 * * * *"
+
+[[redirects]]
+  from = "/api/*"
+  to = "/.netlify/functions/api/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

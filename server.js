@@ -12,11 +12,10 @@ import mail from "nodemailer";
 import axios from "axios";
 import PDF from "pdfkit";
 import { z } from "zod";
-import { createRequire } from "node:module";
-const india = createRequire(import.meta.url)("india-states-districts");
+import * as india from "india-states-districts";
 import { User, Visit, Site, Code, specialties } from "./models.js";
 const E = process.env,
-  prod = E.NODE_ENV === "production",
+  prod = E.NODE_ENV === "production" || E.CARE_FUNCTION === "1",
   demo = !prod && E.DEMO === "true",
   secret = E.JWT_SECRET;
 if (!secret || secret.length < 32)
@@ -61,14 +60,12 @@ const send = async (email, mobile, message) => {
   const jobs = [];
   if (E.SMTP_URL)
     jobs.push(
-      mail
-        .createTransport(E.SMTP_URL)
-        .sendMail({
-          from: E.FROM,
-          to: email,
-          subject: "CareSetu update",
-          text: message,
-        }),
+      mail.createTransport(E.SMTP_URL).sendMail({
+        from: E.FROM,
+        to: email,
+        subject: "CareSetu update",
+        text: message,
+      }),
     );
   if (E.SMS_URL && mobile)
     jobs.push(
@@ -85,7 +82,7 @@ async function notify(id, message) {
     $push: { notes: { $each: [message], $slice: -40 } },
   });
   if (u)
-    send(u.email, u.profile?.mobile, message).catch(() =>
+    await send(u.email, u.profile?.mobile, message).catch(() =>
       console.warn("Notification delivery failed"),
     );
 }
@@ -250,7 +247,8 @@ api.post("/login", guard, async (q, r) => {
   check(
     u &&
       !u.disabled &&
-      password.safeParse(q.body.password).success && (await bcrypt.compare(q.body.password, u.hash)),
+      password.safeParse(q.body.password).success &&
+      (await bcrypt.compare(q.body.password, u.hash)),
     "Invalid email or password",
     401,
   );
@@ -704,7 +702,10 @@ app.use((e, q, r, n) => {
   });
 });
 export async function init() {
-  await mongoose.connect(E.MONGO_URI);
+  await mongoose.connect(E.MONGO_URI, {
+    maxPoolSize: 5,
+    serverSelectionTimeoutMS: 8000,
+  });
   await Promise.all([Visit.init(), User.init(), Code.init()]);
   await Site.updateOne(
     { _id: "main" },
@@ -776,39 +777,40 @@ export async function init() {
     }
   }
 }
-if (E.NODE_ENV !== "test") {
-  await init();
-  setInterval(async () => {
-    try {
-      const now = Date.now();
-      for (const v of await Visit.find({
-        status: "Confirmed",
-        reminded: { $ne: true },
-        time: { $gt: new Date(now), $lte: new Date(now + 86400000) },
-      })) {
-        if (
-          (
-            await Visit.updateOne(
-              {
-                _id: v.id,
-                reminded: { $ne: true },
-                status: "Confirmed",
-                time: v.time,
-              },
-              { reminded: true },
-            )
-          ).modifiedCount
-        )
-          await notify(
-            v.patient,
-            "Reminder: " +
-              v.time.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) +
-              " IST",
-          );
-      }
-    } catch {
-      console.warn("Reminder task failed");
+export async function reminders() {
+  try {
+    const now = Date.now();
+    for (const v of await Visit.find({
+      status: "Confirmed",
+      reminded: { $ne: true },
+      time: { $gt: new Date(now), $lte: new Date(now + 86400000) },
+    })) {
+      if (
+        (
+          await Visit.updateOne(
+            {
+              _id: v.id,
+              reminded: { $ne: true },
+              status: "Confirmed",
+              time: v.time,
+            },
+            { reminded: true },
+          )
+        ).modifiedCount
+      )
+        await notify(
+          v.patient,
+          "Reminder: " +
+            v.time.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) +
+            " IST",
+        );
     }
-  }, 60000);
+  } catch {
+    console.warn("Reminder task failed");
+  }
+}
+if (E.NODE_ENV !== "test" && E.CARE_FUNCTION !== "1") {
+  await init();
+  setInterval(reminders, 60000);
   app.listen(E.PORT || 3000, () => console.log("CareSetu running"));
 }
