@@ -1,3 +1,4 @@
+import { specialties as defaultSpecialties } from "./specialties.js";
 import React, {
   useState as state,
   useEffect,
@@ -75,8 +76,29 @@ function App() {
     if (data) timer.current = setTimeout(() => say(""), 5000);
   }
   async function refresh() {
-    const { data: d } = await api.get("session"),
+    const { data: d } = await api.get("session").catch((error) => {
+        if (
+          (!data || data.offline) &&
+          [502, 503, 504].includes(error.response?.status)
+        )
+          return { data: { offline: true } };
+        throw error;
+      }),
       user = d.user;
+    if (d.offline)
+      return set({
+        offline: true,
+        setup: true,
+        site: {
+          specialties: defaultSpecialties,
+          about: "CareSetu",
+          contact: "",
+        },
+        states: {},
+        docs: [],
+        visits: [],
+        accounts: [],
+      });
     if (!d?.site)
       throw Error("API unavailable. Check Netlify function routing.");
     const [docs, visits, accounts] = await Promise.all(
@@ -217,11 +239,18 @@ function App() {
         </div>
       )}
       <main tabIndex="-1" id="main" className="wrap" key={loc.key}>
-        {data.setup && (
-          <p role="status">
-            Preview only — set MONGO_URI and JWT_SECRET in Netlify and redeploy
-            to enable accounts and appointments.
-          </p>
+        {data.offline ? (
+          <div role="alert">
+            Service unavailable. Login and bookings are temporarily offline.{" "}
+            <button onClick={() => run(refresh)}>Retry</button>
+          </div>
+        ) : (
+          data.setup && (
+            <p role="status">
+              Preview only — set MONGO_URI and JWT_SECRET in Netlify and
+              redeploy to enable accounts and appointments.
+            </p>
+          )
         )}
         {data.setup &&
         ![

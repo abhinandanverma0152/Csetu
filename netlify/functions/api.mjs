@@ -1,65 +1,89 @@
-import serverless from "serverless-http";
 import { configured, connect } from "../../runtime.mjs";
-import { specialties } from "../../models.js";
-import * as india from "india-states-districts";
-function json(statusCode, value) {
-  return {
-    statusCode,
-    headers: {
-      "content-type": "application/json",
-      "cache-control": "no-store",
-    },
-    body: JSON.stringify(value),
-  };
-}
+import { specialties } from "../../specialties.js";
+
+const json = (value, status = 200) =>
+  Response.json(value, { status, headers: { "cache-control": "no-store" } });
 let handle;
-export async function handler(event, context) {
-  context.callbackWaitsForEmptyEventLoop = false;
-  const path = event.path.replace(
-    /^\/\.netlify\/functions\/api(?=\/|$)/,
-    "/api",
-  );
-  if (!configured()) {
-    if (event.httpMethod === "GET" && path === "/api/session")
-      return json(200, {
-        setup: true,
-        site: {
-          specialties,
-          about: "CareSetu appointment scheduling preview",
-          contact: "",
-        },
-        states: Object.fromEntries(
-          india.getAllStates().map((s) => [s, india.getDistrictsByState(s)]),
-        ),
-      });
-    if (event.httpMethod === "GET" && path === "/api/doctors")
-      return json(200, []);
-    return json(503, {
-      message: "Database and authentication setup required.",
-    });
-  }
+export default async function api(request, context) {
   try {
-    const mod = await connect();
-    handle ??= serverless(mod.default, {
-      binary: ["image/*", "application/pdf"],
-    });
-    const sourceIp =
-      event.headers["x-nf-client-connection-ip"] ||
-      event.requestContext?.identity?.sourceIp ||
-      "127.0.0.1";
-    return await handle(
-      {
-        ...event,
-        path,
-        requestContext: { ...event.requestContext, identity: { sourceIp } },
-      },
-      context,
+    const url = new URL(request.url);
+    const path = url.pathname.replace(
+      /^\/\.netlify\/functions\/api(?=\/|$)/,
+      "/api",
     );
-  } catch (e) {
-    console.error("API startup or request failed", e.name);
-    return json(503, {
-      message:
-        "API unavailable. Check MongoDB access and function configuration.",
-    });
+    if (!configured()) {
+      if (request.method === "GET" && path === "/api/session")
+        return json({
+          setup: true,
+          site: {
+            specialties,
+            about: "CareSetu appointment scheduling preview",
+            contact: "",
+          },
+          states: {},
+        });
+      if (request.method === "GET" && path === "/api/doctors") return json([]);
+      return json(
+        { message: "Database and authentication setup required." },
+        503,
+      );
+    }
+    if (!handle) {
+      const [{ default: serverless }, mod] = await Promise.all([
+        import("serverless-http"),
+        connect(),
+      ]);
+      handle = serverless(mod.default, {
+        // Express body parsers skip streams whose adapter socket is marked unreadable.
+        request(req) {
+          req.socket.readable = true;
+          delete req.body;
+        },
+        binary: ["image/jpeg", "image/png", "application/pdf"],
+      });
+    }
+    const headers = Object.fromEntries(request.headers);
+    const payload = Buffer.from(await request.arrayBuffer());
+    delete headers["transfer-encoding"];
+    headers["content-length"] = String(payload.length);
+    delete headers["x-forwarded-for"];
+    delete headers["forwarded"];
+    const result = await handle(
+      {
+        path,
+        httpMethod: request.method,
+        headers,
+        requestContext: { identity: { sourceIp: context.ip || "127.0.0.1" } },
+        queryStringParameters: Object.fromEntries(url.searchParams),
+        body: payload.toString("base64"),
+        isBase64Encoded: true,
+      },
+      {},
+    );
+    const out = new Headers(result.headers);
+    for (const [key, values] of Object.entries(
+      result.multiValueHeaders || {},
+    )) {
+      out.delete(key);
+      for (const value of values) out.append(key, value);
+    }
+    for (const key of ["transfer-encoding", "connection", "content-length"])
+      out.delete(key);
+    const empty =
+      request.method === "HEAD" || [204, 205, 304].includes(result.statusCode);
+    return new Response(
+      empty
+        ? null
+        : result.isBase64Encoded
+          ? Buffer.from(result.body, "base64")
+          : result.body,
+      { status: result.statusCode, headers: out },
+    );
+  } catch (error) {
+    console.error("CareSetu API", error.name, error.code, context.requestId);
+    return json(
+      { message: "API unavailable. Check function logs and MongoDB access." },
+      503,
+    );
   }
 }

@@ -56,7 +56,4 @@ export const Site = model("Site", {
   about: String,
   contact: String,
 });
-export const specialties =
-  "General Physician,Cardiologist,Dermatologist,Gynecologist,Pediatrician,Neurologist,Orthopedic,Dentist,Ophthalmologist,Gastroenterologist,Psychiatrist,ENT Specialist".split(
-    ",",
-  );
+export { specialties } from "./specialties.js";
